@@ -395,20 +395,18 @@ def main():
     # スクリプトのディレクトリを取得
     script_dir = os.path.dirname(os.path.abspath(__file__))
 
-    # CSVファイルを検索
-    csv_files = find_csv_files(script_dir)
+    # ========================================
+    # CSVファイル名を指定
+    # ========================================
+    csv_filename = '2025-11-28-14-36-09机一周2.csv'
+    csv_file = os.path.join(script_dir, csv_filename)
 
-    if not csv_files:
-        print("❌ CSVファイルが見つかりませんでした。")
+    # ファイルの存在確認
+    if not os.path.exists(csv_file):
+        print(f"❌ CSVファイルが見つかりませんでした: {csv_filename}")
         return
 
-    print(f"📁 見つかったCSVファイル:")
-    for i, f in enumerate(csv_files, 1):
-        print(f"  {i}. {os.path.basename(f)}")
-
-    # 最初のCSVファイルを使用
-    csv_file = csv_files[0]
-    print(f"\n📂 読み込み中: {os.path.basename(csv_file)}")
+    print(f"📂 読み込み中: {csv_filename}")
 
     # データ読み込み
     df = load_csv_data(csv_file)
