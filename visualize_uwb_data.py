@@ -231,15 +231,28 @@ def plot_xy_trajectory(
     ax.scatter(x_arr[-1], y_arr[-1], c='red', s=150, marker='s',
                label='終了', zorder=5, edgecolors='black')
 
-    # 軸の範囲を自動調整
+    # 軸の範囲を正方形に調整
     ax.autoscale()
+    x_min, x_max = ax.get_xlim()
+    y_min, y_max = ax.get_ylim()
+
+    # X軸とY軸の範囲を同じにする（大きい方に合わせる）
+    x_range = x_max - x_min
+    y_range = y_max - y_min
+    max_range = max(x_range, y_range)
+
+    # 中心を計算して、同じ範囲で設定
+    x_center = (x_max + x_min) / 2
+    y_center = (y_max + y_min) / 2
+    ax.set_xlim(x_center - max_range / 2, x_center + max_range / 2)
+    ax.set_ylim(y_center - max_range / 2, y_center + max_range / 2)
 
     ax.set_xlabel('X座標 (cm)')
     ax.set_ylabel('Y座標 (cm)')
     ax.set_title('XY平面での軌跡')
     ax.grid(True, alpha=0.3)
     ax.legend()
-    ax.set_aspect('equal')
+    ax.set_aspect('equal', adjustable='box')
 
     plt.colorbar(line, ax=ax, label='経過時間 (秒)')
 
@@ -326,7 +339,7 @@ def create_position_plot(
         output_dir: 出力ディレクトリ（Noneの場合は表示のみ）
         filename: 出力ファイル名
     """
-    fig = plt.figure(figsize=(8, 8))
+    fig = plt.figure(figsize=(10, 8))
 
     ax_xy = fig.add_subplot(1, 1, 1)
     plot_xy_trajectory(x_arr, y_arr, elapsed, ax_xy)
@@ -359,7 +372,7 @@ def create_position_plot_with_nlos(
         output_dir: 出力ディレクトリ（Noneの場合は表示のみ）
         filename: 出力ファイル名
     """
-    fig = plt.figure(figsize=(8, 8))
+    fig = plt.figure(figsize=(10, 8))
 
     ax_xy = fig.add_subplot(1, 1, 1)
     plot_xy_trajectory(x_arr, y_arr, elapsed, ax_xy, nlos)
