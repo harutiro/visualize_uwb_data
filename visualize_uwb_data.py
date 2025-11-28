@@ -166,11 +166,38 @@ def convert_to_xy(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
     return np.asarray(x.values), np.asarray(y.values)
 
 
+def plot_nlos_points(
+    x_arr: np.ndarray,
+    y_arr: np.ndarray,
+    nlos: np.ndarray,
+    ax: Axes
+) -> None:
+    """
+    NLOS（見通し悪）の位置に赤い点をプロットする
+
+    Args:
+        x_arr: X座標の配列
+        y_arr: Y座標の配列
+        nlos: NLOS状態の配列（1=NLOS, 0=LOS）
+        ax: matplotlib Axes オブジェクト
+    """
+    # NLOSの位置を抽出
+    nlos_mask = nlos == 1
+    x_nlos = x_arr[nlos_mask]
+    y_nlos = y_arr[nlos_mask]
+
+    # NLOSの位置に赤い点をプロット
+    if len(x_nlos) > 0:
+        ax.scatter(x_nlos, y_nlos, c='red', s=50, marker='x',
+                   label='NLOS', zorder=4, linewidths=2)
+
+
 def plot_xy_trajectory(
     x_arr: np.ndarray,
     y_arr: np.ndarray,
     elapsed: np.ndarray,
-    ax: Axes
+    ax: Axes,
+    nlos: Optional[np.ndarray] = None
 ) -> None:
     """
     XY平面での軌跡を描画する
@@ -180,6 +207,7 @@ def plot_xy_trajectory(
         y_arr: Y座標の配列
         elapsed: 経過時間の配列
         ax: matplotlib Axes オブジェクト
+        nlos: NLOS状態の配列（オプション）
     """
     points = np.array([x_arr, y_arr]).T.reshape(-1, 1, 2)
     segments = np.concatenate([points[:-1], points[1:]], axis=1)
@@ -192,6 +220,10 @@ def plot_xy_trajectory(
     lc.set_array(elapsed_seg)
     lc.set_linewidth(2)
     line = ax.add_collection(lc)
+
+    # NLOSの位置に赤い点をプロット
+    if nlos is not None:
+        plot_nlos_points(x_arr, y_arr, nlos, ax)
 
     # 開始点と終了点をマーク（平滑化後の座標を使用）
     ax.scatter(x_arr[0], y_arr[0], c='green', s=150, marker='o',
@@ -281,7 +313,8 @@ def create_position_plot(
     x_arr: np.ndarray,
     y_arr: np.ndarray,
     elapsed: np.ndarray,
-    output_dir: Optional[str] = None
+    output_dir: Optional[str] = None,
+    filename: str = 'uwb_position.png'
 ) -> None:
     """
     位置グラフを作成して保存する
@@ -291,18 +324,53 @@ def create_position_plot(
         y_arr: Y座標の配列
         elapsed: 経過時間の配列
         output_dir: 出力ディレクトリ（Noneの場合は表示のみ）
+        filename: 出力ファイル名
     """
-    fig2 = plt.figure(figsize=(8, 8))
+    fig = plt.figure(figsize=(8, 8))
 
-    ax_xy = fig2.add_subplot(1, 1, 1)
+    ax_xy = fig.add_subplot(1, 1, 1)
     plot_xy_trajectory(x_arr, y_arr, elapsed, ax_xy)
 
-    fig2.suptitle('UWB測定データ - 位置分析', fontsize=14, fontweight='bold')
+    fig.suptitle('UWB測定データ - 位置分析', fontsize=14, fontweight='bold')
     plt.tight_layout()
 
     if output_dir:
-        fig2.savefig(os.path.join(output_dir, 'uwb_position.png'), dpi=150, bbox_inches='tight')
-        print(f"✅ 位置グラフを保存しました: {os.path.join(output_dir, 'uwb_position.png')}")
+        filepath = os.path.join(output_dir, filename)
+        fig.savefig(filepath, dpi=150, bbox_inches='tight')
+        print(f"✅ 位置グラフを保存しました: {filepath}")
+
+
+def create_position_plot_with_nlos(
+    x_arr: np.ndarray,
+    y_arr: np.ndarray,
+    elapsed: np.ndarray,
+    nlos: np.ndarray,
+    output_dir: Optional[str] = None,
+    filename: str = 'uwb_position_nlos.png'
+) -> None:
+    """
+    NLOSマーカー付きの位置グラフを作成して保存する
+
+    Args:
+        x_arr: X座標の配列
+        y_arr: Y座標の配列
+        elapsed: 経過時間の配列
+        nlos: NLOS状態の配列（1=NLOS, 0=LOS）
+        output_dir: 出力ディレクトリ（Noneの場合は表示のみ）
+        filename: 出力ファイル名
+    """
+    fig = plt.figure(figsize=(8, 8))
+
+    ax_xy = fig.add_subplot(1, 1, 1)
+    plot_xy_trajectory(x_arr, y_arr, elapsed, ax_xy, nlos)
+
+    fig.suptitle('UWB測定データ - 位置分析 (NLOS表示)', fontsize=14, fontweight='bold')
+    plt.tight_layout()
+
+    if output_dir:
+        filepath = os.path.join(output_dir, filename)
+        fig.savefig(filepath, dpi=150, bbox_inches='tight')
+        print(f"✅ 位置グラフ(NLOS付き)を保存しました: {filepath}")
 
 
 def find_csv_files(directory: str) -> list:
@@ -360,15 +428,24 @@ def main():
     x_smooth = smooth_data(x_raw, window_size)
     y_smooth = smooth_data(y_raw, window_size)
 
-    # 経過時間を取得
+    # 経過時間とNLOS状態を取得
     elapsed = np.asarray(df['elapsed_seconds'].values)
+    nlos = np.asarray(df['nLos'].values)
 
     # 時系列グラフを作成・保存
     # create_timeseries_plots(df, output_dir=script_dir)
 
     # 位置グラフを作成・保存
-    create_position_plot(x_raw, y_raw, elapsed, output_dir=script_dir)
-    create_position_plot(x_smooth, y_smooth, elapsed, output_dir=script_dir)
+    create_position_plot(x_raw, y_raw, elapsed, output_dir=script_dir,
+                         filename='uwb_position_raw.png')
+    create_position_plot(x_smooth, y_smooth, elapsed, output_dir=script_dir,
+                         filename='uwb_position_smooth.png')
+
+    # NLOSマーカー付き位置グラフを作成・保存
+    create_position_plot_with_nlos(x_raw, y_raw, elapsed, nlos, output_dir=script_dir,
+                                   filename='uwb_position_raw_nlos.png')
+    create_position_plot_with_nlos(x_smooth, y_smooth, elapsed, nlos, output_dir=script_dir,
+                                   filename='uwb_position_smooth_nlos.png')
 
     # グラフを表示
     plt.show()
