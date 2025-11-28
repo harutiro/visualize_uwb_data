@@ -133,38 +133,70 @@ def plot_pdoa(df: pd.DataFrame, ax: Axes) -> None:
     ax.grid(True, alpha=0.3)
     ax.legend()
 
-def plot_xy_trajectory(df: pd.DataFrame, ax: Axes) -> None:
+def smooth_data(data: np.ndarray, window_size: int = 5) -> np.ndarray:
+    """
+    移動平均フィルターでデータを平滑化する
+
+    Args:
+        data: 入力データ
+        window_size: 平滑化ウィンドウサイズ
+
+    Returns:
+        平滑化されたデータ
+    """
+    kernel = np.ones(window_size) / window_size
+    # 'same'モードで元のデータと同じ長さを維持
+    smoothed = np.convolve(data, kernel, mode='same')
+    return smoothed
+
+
+def convert_to_xy(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """
+    極座標からXY座標に変換する
+
+    Args:
+        df: データフレーム
+
+    Returns:
+        (x座標配列, y座標配列)のタプル
+    """
+    azimuth_rad = np.radians(df['azimuth'])
+    x = df['distance'] * np.sin(azimuth_rad)
+    y = df['distance'] * np.cos(azimuth_rad)
+    return np.asarray(x.values), np.asarray(y.values)
+
+
+def plot_xy_trajectory(
+    x_arr: np.ndarray,
+    y_arr: np.ndarray,
+    elapsed: np.ndarray,
+    ax: Axes
+) -> None:
     """
     XY平面での軌跡を描画する
 
     Args:
-        df: データフレーム
+        x_arr: X座標の配列
+        y_arr: Y座標の配列
+        elapsed: 経過時間の配列
         ax: matplotlib Axes オブジェクト
     """
-    # 極座標からXY座標に変換
-    azimuth_rad = np.radians(df['azimuth'])
-    x = df['distance'] * np.sin(azimuth_rad)
-    y = df['distance'] * np.cos(azimuth_rad)
-
-    # 時間に応じたグラデーション線を描画
-    x_arr: np.ndarray = np.asarray(x.values)
-    y_arr: np.ndarray = np.asarray(y.values)
     points = np.array([x_arr, y_arr]).T.reshape(-1, 1, 2)
     segments = np.concatenate([points[:-1], points[1:]], axis=1)
 
-    # 各セグメントの色を時間で決定
-    elapsed: np.ndarray = np.asarray(df['elapsed_seconds'].values[:-1])
-    norm = Normalize(float(elapsed.min()), float(elapsed.max()))
+    # 各セグメントの色を時間で決定（最後の1点を除く）
+    elapsed_seg = elapsed[:-1]
+    norm = Normalize(float(elapsed_seg.min()), float(elapsed_seg.max()))
     segments_list = cast(List[ArrayLike], segments.tolist())
     lc = LineCollection(segments_list, cmap='jet', norm=norm)
-    lc.set_array(elapsed)
+    lc.set_array(elapsed_seg)
     lc.set_linewidth(2)
     line = ax.add_collection(lc)
 
-    # 開始点と終了点をマーク
-    ax.scatter(x.iloc[0], y.iloc[0], c='green', s=150, marker='o',
+    # 開始点と終了点をマーク（平滑化後の座標を使用）
+    ax.scatter(x_arr[0], y_arr[0], c='green', s=150, marker='o',
                label='開始', zorder=5, edgecolors='black')
-    ax.scatter(x.iloc[-1], y.iloc[-1], c='red', s=150, marker='s',
+    ax.scatter(x_arr[-1], y_arr[-1], c='red', s=150, marker='s',
                label='終了', zorder=5, edgecolors='black')
 
     # 軸の範囲を自動調整
@@ -222,15 +254,14 @@ def print_statistics(stats: dict) -> None:
     print("=" * 50 + "\n")
 
 
-def create_all_plots(df: pd.DataFrame, output_dir: Optional[str] = None) -> None:
+def create_timeseries_plots(df: pd.DataFrame, output_dir: Optional[str] = None) -> None:
     """
-    全てのグラフを作成して保存する
+    時系列グラフを作成して保存する
 
     Args:
         df: データフレーム
         output_dir: 出力ディレクトリ（Noneの場合は表示のみ）
     """
-    # 時系列データグラフ（2x2）
     fig1, axes1 = plt.subplots(2, 2, figsize=(14, 10))
     fig1.suptitle('UWB測定データ - 時系列分析', fontsize=14, fontweight='bold')
 
@@ -245,12 +276,26 @@ def create_all_plots(df: pd.DataFrame, output_dir: Optional[str] = None) -> None
         fig1.savefig(os.path.join(output_dir, 'uwb_timeseries.png'), dpi=150, bbox_inches='tight')
         print(f"✅ 時系列グラフを保存しました: {os.path.join(output_dir, 'uwb_timeseries.png')}")
 
-    # 位置グラフ
+
+def create_position_plot(
+    x_arr: np.ndarray,
+    y_arr: np.ndarray,
+    elapsed: np.ndarray,
+    output_dir: Optional[str] = None
+) -> None:
+    """
+    位置グラフを作成して保存する
+
+    Args:
+        x_arr: X座標の配列
+        y_arr: Y座標の配列
+        elapsed: 経過時間の配列
+        output_dir: 出力ディレクトリ（Noneの場合は表示のみ）
+    """
     fig2 = plt.figure(figsize=(8, 8))
 
-    # XY軌跡プロット
     ax_xy = fig2.add_subplot(1, 1, 1)
-    plot_xy_trajectory(df, ax_xy)
+    plot_xy_trajectory(x_arr, y_arr, elapsed, ax_xy)
 
     fig2.suptitle('UWB測定データ - 位置分析', fontsize=14, fontweight='bold')
     plt.tight_layout()
@@ -258,8 +303,6 @@ def create_all_plots(df: pd.DataFrame, output_dir: Optional[str] = None) -> None
     if output_dir:
         fig2.savefig(os.path.join(output_dir, 'uwb_position.png'), dpi=150, bbox_inches='tight')
         print(f"✅ 位置グラフを保存しました: {os.path.join(output_dir, 'uwb_position.png')}")
-
-    plt.show()
 
 
 def find_csv_files(directory: str) -> list:
@@ -309,8 +352,26 @@ def main():
     stats = create_summary_statistics(df)
     print_statistics(stats)
 
-    # グラフを作成・保存
-    create_all_plots(df, output_dir=script_dir)
+    # XY座標に変換
+    x_raw, y_raw = convert_to_xy(df)
+
+    # 平滑化フィルターを適用
+    window_size = 5
+    x_smooth = smooth_data(x_raw, window_size)
+    y_smooth = smooth_data(y_raw, window_size)
+
+    # 経過時間を取得
+    elapsed = np.asarray(df['elapsed_seconds'].values)
+
+    # 時系列グラフを作成・保存
+    # create_timeseries_plots(df, output_dir=script_dir)
+
+    # 位置グラフを作成・保存
+    create_position_plot(x_raw, y_raw, elapsed, output_dir=script_dir)
+    create_position_plot(x_smooth, y_smooth, elapsed, output_dir=script_dir)
+
+    # グラフを表示
+    plt.show()
 
     print("✅ 処理が完了しました。")
 
